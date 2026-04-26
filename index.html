@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+      body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; background-color: #e5ddd5; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+      header { background-color: #075e54; color: white; padding: 10px 15px; display: flex; align-items: center; z-index: 10; }
+      .user-info { flex-grow: 1; margin-left: 15px; }
+      .user-info h3 { margin: 0; font-size: 16px; }
+      .user-info p { margin: 0; font-size: 11px; opacity: 0.9; }
+      #chat-box { flex-grow: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+      .message { max-width: 75%; padding: 8px 12px; border-radius: 8px; font-size: 14px; position: relative; box-shadow: 0 1px 1px rgba(0,0,0,0.1); word-wrap: break-word; }
+      .sent { align-self: flex-end; background-color: #dcf8c6; border-top-right-radius: 0; }
+      .received { align-self: flex-start; background-color: #ffffff; border-top-left-radius: 0; }
+      .media-content { max-width: 100%; border-radius: 5px; margin-top: 5px; cursor: pointer; display: block; }
+      .meta { font-size: 10px; color: #888; margin-top: 4px; text-align: right; display: block; }
+      .sender-name { font-weight: bold; font-size: 12px; color: #075e54; display: block; margin-bottom: 2px; }
+      footer { background-color: #f0f0f0; padding: 10px; display: flex; align-items: center; gap: 8px; }
+      #user-input { width: 80px; border: 1px solid #ccc; border-radius: 15px; padding: 8px; font-size: 12px; outline: none; }
+      .input-wrap { flex-grow: 1; background: white; border-radius: 20px; padding: 5px 15px; display: flex; align-items: center; }
+      #msg-input { border: none; width: 100%; padding: 8px; outline: none; font-size: 14px; }
+      .icon-btn { color: #54656f; font-size: 20px; cursor: pointer; }
+      #send-btn { background: #075e54; color: white; border: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+      .loading-spin { animation: spin 1s linear infinite; }
+      @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <i class="fas fa-user-circle" style="font-size: 30px;"></i>
+      <div class="user-info">
+        <h3>Grup Chat</h3>
+        <p>Online</p>
+      </div>
+      <i class="fas fa-ellipsis-v"></i>
+    </header>
+    <div id="chat-box"></div>
+    <footer>
+      <input type="text" id="user-input" placeholder="Nama">
+      <label for="file-input" class="icon-btn">
+        <i class="fas fa-paperclip"></i>
+      </label>
+      <input type="file" id="file-input" style="display:none" accept="image/*" onchange="handleFile(this)">
+      <div class="input-wrap">
+        <input type="text" id="msg-input" placeholder="Ketik pesan">
+      </div>
+      <button id="send-btn" onclick="send()">
+        <i id="btn-icon" class="fas fa-paper-plane"></i>
+      </button>
+    </footer>
+    <script>
+      let selectedFileBase64 = null;
+
+      function handleFile(input) {
+        if (input.files && input.files[0]) {
+          const reader = new FileReader();
+          reader.onload = e => {
+            selectedFileBase64 = e.target.result;
+            alert("Gambar siap dikirim");
+          };
+          reader.readAsDataURL(input.files[0]);
+        }
+      }
+
+      function loadMessages() {
+        google.script.run.withSuccessHandler(data => {
+          if(!data) return;
+          const box = document.getElementById('chat-box');
+          const myName = document.getElementById('user-input').value.trim();
+          const isAtBottom = box.scrollHeight - box.clientHeight <= box.scrollTop + 50;
+          let html = '';
+          data.forEach(row => {
+            if (!row[1] && !row[2] && !row[3]) return;
+            const isMe = row[1].toString().trim() === myName && myName !== "";
+            const time = row[0] ? new Date(row[0]).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '';
+            let mediaHtml = '';
+            if(row[3]) {
+              mediaHtml = `<img src="${row[3]}" class="media-content" onclick="window.open('${row[3]}')">`;
+            }
+            html += `<div class="message ${isMe ? 'sent' : 'received'}">
+              ${!isMe ? `<span class="sender-name">${row[1]}</span>` : ''}
+              ${mediaHtml}
+              <div style="margin-top:2px;">${row[2]}</div>
+              <span class="meta">${time}</span>
+            </div>`;
+          });
+          box.innerHTML = html;
+          if (isAtBottom) box.scrollTop = box.scrollHeight;
+        }).getMessages();
+      }
+
+      function send() {
+        const user = document.getElementById('user-input').value.trim();
+        const msg = document.getElementById('msg-input').value.trim();
+        if(!user) return alert("Isi nama");
+        
+        const btn = document.getElementById('send-btn');
+        const icon = document.getElementById('btn-icon');
+        btn.disabled = true;
+        icon.className = "fas fa-spinner loading-spin";
+
+        if(selectedFileBase64) {
+          google.script.run.withSuccessHandler(fileUrl => {
+            if(!fileUrl) {
+              alert("Gagal upload ke Catbox");
+              resetBtn();
+            } else {
+              finishSend(user, msg, fileUrl);
+            }
+          }).uploadFile(selectedFileBase64);
+        } else {
+          if(!msg) return resetBtn();
+          finishSend(user, msg, "");
+        }
+      }
+
+      function resetBtn() {
+        document.getElementById('send-btn').disabled = false;
+        document.getElementById('btn-icon').className = "fas fa-paper-plane";
+      }
+
+      function finishSend(user, msg, url) {
+        google.script.run.withSuccessHandler(() => {
+          document.getElementById('msg-input').value = '';
+          document.getElementById('file-input').value = '';
+          selectedFileBase64 = null;
+          resetBtn();
+          loadMessages();
+        }).sendMessage(user, msg, url);
+      }
+
+      document.getElementById('msg-input').addEventListener('keypress', e => {
+        if (e.key === 'Enter') send();
+      });
+      setInterval(loadMessages, 4000);
+      window.onload = loadMessages;
+    </script>
+  </body>
+</html>
